@@ -2524,9 +2524,7 @@ async function openAdmin() {
       if (j.status === "forbidden") { adminTok = ""; bg.remove(); return openAdmin(); }
       $("#alist").innerHTML = (j.staff || []).map(s => `<div class="srow"><b>${esc(s.name)}<br><small class="muted" style="font-weight:400;font-size:12px">${s.registered ? "📱 " + esc(s.device) : "Not registered"}</small></b>
         <button class="btn mini" data-reg="${esc(s.id)}" data-n="${esc(s.name)}">${s.registered ? "Re-register" : "Register phone"}</button>
-        ${s.registered ? `<button class="btn ghost mini" data-reset="${esc(s.id)}" data-n="${esc(s.name)}">Reset</button>` : ""}
-        <button class="btn ghost mini" data-man="in" data-id="${esc(s.id)}" data-n="${esc(s.name)}">Manual In</button>
-        <button class="btn ghost mini" data-man="out" data-id="${esc(s.id)}" data-n="${esc(s.name)}">Manual Out</button></div>`).join("") || `<div class="muted">No active staff in the Staff tab.</div>`;
+        ${s.registered ? `<button class="btn ghost mini" data-reset="${esc(s.id)}" data-n="${esc(s.name)}">Reset</button>` : ""}</div>`).join("") || `<div class="muted">No active staff in the Staff tab.</div>`;
     } catch (e) { $("#alist").innerHTML = `<div class="err">No connection.</div>`; }
   };
   bg.addEventListener("click", async e => {
@@ -2546,13 +2544,6 @@ async function openAdmin() {
       const j = await api("POST", { action: "qaReset", token: adminTok, staffId: b.dataset.reset }).catch(() => null);
       if (!j || j.status !== "ok") return alert((j && j.msg) || "No connection.");
       load();
-    } else if (b.dataset.man) {
-      const why = prompt("Manual Time " + (b.dataset.man === "in" ? "In" : "Out") + " for " + b.dataset.n + " now.\nReason (e.g. forgot phone):", "");
-      if (why === null) return;
-      const j = await api("POST", { action: "qaManual", token: adminTok, staffId: b.dataset.id, kind: b.dataset.man, reason: why }).catch(() => null);
-      if (!j || j.status !== "ok") return alert((j && j.msg) || "No connection.");
-      alert(b.dataset.n + " — Time " + (j.kind === "out" ? "Out" : "In") + " " + to12(j.time));
-      loadToday();
     }
   });
   load();
