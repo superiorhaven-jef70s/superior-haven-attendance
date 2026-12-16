@@ -2455,7 +2455,7 @@ function renderSetup(msg) {
   app.innerHTML = `<div class="wrap"><div class="top"><div class="brand">Superior Haven<small>STAFF ATTENDANCE</small></div></div>
     <div class="card" style="max-width:520px;margin:40px auto 0">
       <h2 style="font-family:var(--serif);font-size:32px;margin:0 0 8px">Set up this screen</h2>
-      <p class="muted" style="line-height:1.55;margin:0 0 18px">One-time setup. An Admin logs in once so this PC (or spa phone) can show the attendance QR — even when the internet is down.</p>
+      <p class="muted" style="line-height:1.55;margin:0 0 18px">One-time setup. An Admin logs in once so this PC (or showroom phone) can show the attendance QR — even when the internet is down.</p>
       <button class="btn block big" id="setup">Admin log in</button>${msg ? `<div class="err">${esc(msg)}</div>` : ""}
     </div></div>`;
   $("#setup").onclick = async () => {
@@ -2554,6 +2554,12 @@ function phoneShell(inner) { app.innerHTML = `<div class="phone"><div class="bra
 function phoneMsg(icon, title, lines, warn) {
   phoneShell(`<div class="big-ok"><div class="tick${warn ? " warn" : ""}">${icon}</div><h2>${esc(title)}</h2>${(lines || []).map(l => `<p>${l}</p>`).join("")}</div>`);
 }
+// Petsa sa ilalim ng bawat matagumpay na pasok. Kapag oras lang ang nakikita,
+// magagamit ulit ang screenshot sa ibang araw at walang makakapansin.
+const nowStamp = () => { try { return new Date().toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", year: "numeric" }); } catch (e) { return new Date().toDateString(); } };
+function phoneOk(icon, title, lines) {
+  phoneMsg(icon, title, (lines || []).concat([`<span style="font-size:15px;opacity:.75">${esc(nowStamp())}</span>`]));
+}
 // Hindi Chrome/Safari (hal. QR scanner app o Facebook/Viber browser) → button para buksan sa Chrome
 function notSupported() {
   const android = /Android/i.test(navigator.userAgent);
@@ -2579,7 +2585,7 @@ async function startEnroll(e) {
   phoneShell(`<div class="hello">Hi, ${esc(info.staffName)} 👋</div>
     <div class="status">Register <b>this phone</b> for your attendance. You only do this once.</div>
     ${old && old.staffId !== info.staffId ? `<div class="err" style="margin:0 0 16px">This phone is currently registered to <b>${esc(old.name)}</b>. Continuing will switch it to ${esc(info.staffName)}.</div>` : ""}
-    <ol class="muted" style="line-height:1.7;padding-left:20px;margin:0 0 24px;font-size:16px"><li>Tap <b>Register this phone</b></li><li>Confirm with <b>Face ID</b> or <b>fingerprint</b></li><li>Done — from now on just scan the QR at the spa</li></ol>
+    <ol class="muted" style="line-height:1.7;padding-left:20px;margin:0 0 24px;font-size:16px"><li>Tap <b>Register this phone</b></li><li>Confirm with <b>Face ID</b> or <b>fingerprint</b></li><li>Done — from now on just scan the QR at the showroom</li></ol>
     <button class="btn block big" id="go">Register this phone</button><div id="er"></div>`);
   $("#go").onclick = async () => {
     $("#go").disabled = true; $("#er").innerHTML = "";
@@ -2596,7 +2602,7 @@ async function startEnroll(e) {
       const j = await api("POST", { action: "qaEnrollFinish", e, credId: cred.id, pub: b64u(pub), clientDataJSON: b64u(cred.response.clientDataJSON), device: device() });
       if (j.status !== "ok") throw new Error(j.msg || "Setup failed");
       lsSet(LS.cred, { credId: cred.id, staffId: String(j.staffId), name: j.staffName, at: Date.now() });
-      phoneMsg("✓", "Phone registered!", [`<b>${esc(j.staffName)}</b>, you're all set.`, "Every day: scan the QR at the spa → Time In / Out → Face ID / fingerprint."]);
+      phoneMsg("✓", "Phone registered!", [`<b>${esc(j.staffName)}</b>, you're all set.`, "Every day: scan the QR at the showroom → Time In / Out → Face ID / fingerprint."]);
     } catch (er) {
       $("#go").disabled = false;
       $("#er").innerHTML = `<div class="err">${esc(er && er.name === "NotAllowedError" ? "Cancelled or Face ID / fingerprint not confirmed. Try again." : er && er.message === "key" ? "This phone's security key type isn't supported." : (er && er.message) || "Setup failed. Try again.")}</div>`;
@@ -2645,7 +2651,8 @@ function startGeo(ch) {
     const el = $("#geo"); if (!el) return;
     if (!g || g.err) { el.innerHTML = g && g.err === 1 ? `<div class="err" style="margin:0">${GEO_HELP}</div>` : `<span style="color:var(--red)">📍 Can't get your location — turn on Location / GPS.</span>`; return; }
     const dm = distM(g.lat, g.lng, ch.geo.lat, ch.geo.lng), ok = dm <= (ch.geo.radius || 150) + Math.min(g.acc, 100);
-    el.innerHTML = ok ? `<span style="color:var(--green)">📍 You're at the spa ✓</span>` : `<span style="color:var(--red)">📍 You're about ${dm >= 1000 ? (dm / 1000).toFixed(1) + " km" : dm + " m"} away — you must be at the spa.</span>`;
+    const place = esc(ch.place || "showroom");
+    el.innerHTML = ok ? `<span style="color:var(--green)">📍 You're at the ${place} ✓</span>` : `<span style="color:var(--red)">📍 You're about ${dm >= 1000 ? (dm / 1000).toFixed(1) + " km" : dm + " m"} away — you must be at the ${place}.</span>`;
   });
 }
 const geoLine = ch => ch.geo ? `<div id="geo" class="muted" style="font-size:15px;margin:-12px 0 20px">📍 Checking your location…</div>` : "";
@@ -2668,7 +2675,7 @@ async function startClock(c, w) {
     return;
   }
   const done = ch.timeIn && ch.timeOut, isOut = ch.timeIn && !ch.timeOut;
-  if (done) return phoneMsg("✓", "All done today", [`<b>${esc(ch.staffName)}</b>`, `In ${esc(to12(ch.timeIn))} · Out ${esc(to12(ch.timeOut))}`, "Need a change? Ask the admin."]);
+  if (done) return phoneOk("✓", "All done today", [`<b>${esc(ch.staffName)}</b>`, `In ${esc(to12(ch.timeIn))} · Out ${esc(to12(ch.timeOut))}`, "Need a change? Ask the admin."]);
   phoneShell(`<div class="hello">Hi, ${esc(ch.staffName)} 👋</div>
     <div class="status">${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>.` : "You haven't timed in today."}</div>${geoLine(ch)}
     <button class="btn block big" id="go">${isOut ? "Time Out" : "Time In"}</button>
@@ -2692,9 +2699,9 @@ async function doClock(me, ch, c, w) {
       if (j.status === "unregistered") throw new Error(j.msg);
       if (j.status === "ok") {
         const out = j.kind === "out";
-        return phoneMsg("✓", (out ? "Time Out " : "Time In ") + to12(j.time), [`<b>${esc(j.staffName)}</b>`, out ? `Today: ${esc(to12(j.timeIn))} – ${esc(to12(j.timeOut))}` : "Have a great day! ✨"]);
+        return phoneOk("✓", (out ? "Time Out " : "Time In ") + to12(j.time), [`<b>${esc(j.staffName)}</b>`, out ? `Today: ${esc(to12(j.timeIn))} – ${esc(to12(j.timeOut))}` : "Have a great day! ✨"]);
       }
-      if (j.status === "done") return phoneMsg("✓", "All done today", [`In ${esc(to12(j.timeIn))} · Out ${esc(to12(j.timeOut))}`]);
+      if (j.status === "done") return phoneOk("✓", "All done today", [`In ${esc(to12(j.timeIn))} · Out ${esc(to12(j.timeOut))}`]);
       throw new Error(j.msg || "Failed");
     } catch (er) {
       $("#go").disabled = false;
@@ -2715,16 +2722,16 @@ async function startHome() {
   if (ch.status !== "ok") return phoneMsg("!", "Try again", [esc(ch.msg || "Open the link again.")], true);
   if (!ch.wfh) return phoneMsg("!", "Not available", ["Work-from-home time in is off for this office."], true);
   const done = ch.timeIn && ch.timeOut, isOut = ch.timeIn && !ch.timeOut;
-  if (done) return phoneMsg("\u2713", "All done today", [`<b>${esc(ch.staffName || "")}</b>`, `In ${esc(to12(ch.timeIn))} \u00b7 Out ${esc(to12(ch.timeOut))}`, "Need a change? Ask HR."]);
+  if (done) return phoneOk("\u2713", "All done today", [`<b>${esc(ch.staffName || "")}</b>`, `In ${esc(to12(ch.timeIn))} \u00b7 Out ${esc(to12(ch.timeOut))}`, "Need a change? Ask HR."]);
   const who = ch.staffName ? `Hi, ${esc(ch.staffName)} \ud83d\udc4b` : "Hi \ud83d\udc4b";
   const flag = (ch.staffName && ch.wfhToday === false)
-    ? `<div class="wfh-note">Hindi ito nakatakdang work-from-home na araw mo. Papayagan pa rin \u2014 makikita ito ng HR.</div>` : "";
+    ? `<div class="wfh-note">This isn't one of your scheduled work-from-home days. You can still time in \u2014 HR will see this.</div>` : "";
   phoneShell(`<div class="hello">${who}</div>
     <div class="status">\ud83c\udfe0 <b>Work from home</b><br>${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>.` : "You haven't timed in today."}</div>${flag}
     <button class="btn block big" id="go">${isOut ? "Time Out from home" : "Time In from home"}</button>
     <p class="muted center" style="margin-top:14px;font-size:14px">You'll be asked for Face ID / fingerprint.</p><div id="er"></div>
-    <p class="muted center" style="margin-top:22px;font-size:13px;opacity:.85">\ud83d\udd12 Walang lokasyon na kinukuha dito. Face ID lang.</p>
-    <p class="muted center" style="margin-top:auto;padding-top:22px;font-size:12px">Nasa opisina ka? I-scan ang QR sa screen doon sa halip na ito.</p>`);
+    <p class="muted center" style="margin-top:22px;font-size:13px;opacity:.85">\ud83d\udd12 No location is taken here. Face ID only.</p>
+    <p class="muted center" style="margin-top:auto;padding-top:22px;font-size:12px">At the showroom? Scan the QR on the screen there instead.</p>`);
   $("#go").onclick = () => doClockHome(me && me.credId ? me : null, ch);
   // Sinasadyang WALANG getGeo() dito: hindi humihingi ng lokasyon ang WFH,
   // kaya walang permission prompt at walang ipinapadala. Huwag itong idagdag.
@@ -2741,11 +2748,11 @@ async function doClockHome(me, ch) {
     if (j.status === "unregistered") throw new Error(j.msg);
     if (j.status === "ok") {
       const out = j.kind === "out";
-      const extra = j.wfhScheduled === false ? "Hindi nakatakdang WFH na araw \u2014 makikita ito ng HR." : "";
-      return phoneMsg("\u2713", (out ? "Time Out " : "Time In ") + to12(j.time) + " \ud83c\udfe0",
+      const extra = j.wfhScheduled === false ? "Not a scheduled work-from-home day \u2014 HR will see this." : "";
+      return phoneOk("\u2713", (out ? "Time Out " : "Time In ") + to12(j.time) + " \ud83c\udfe0",
         [`<b>${esc(j.staffName)}</b>`, out ? `Today: ${esc(to12(j.timeIn))} \u2013 ${esc(to12(j.timeOut))}` : "Work from home \u00b7 have a great day!", extra].filter(Boolean));
     }
-    if (j.status === "done") return phoneMsg("\u2713", "All done today", [`In ${esc(to12(j.timeIn))} \u00b7 Out ${esc(to12(j.timeOut))}`]);
+    if (j.status === "done") return phoneOk("\u2713", "All done today", [`In ${esc(to12(j.timeIn))} \u00b7 Out ${esc(to12(j.timeOut))}`]);
     throw new Error(j.msg || "Failed");
   } catch (er) {
     $("#go").disabled = false;
@@ -2753,9 +2760,94 @@ async function doClockHome(me, ch) {
   }
 }
 
+// ── v2: TIME IN FROM SITE (walang QR, Face ID pa rin) ──────────────────
+// Para sa installer at field staff. WALANG radius check — nagbabago ang site araw-araw.
+// Itinatala ang lokasyon at ang itinype nilang lugar, pero hindi humaharang.
+async function startSite() {
+  const me = lsGet(LS.cred);
+  if (!hasPasskey()) return notSupported();
+  phoneShell(`<div class="spin"></div>`);
+  let ch;
+  try { ch = await api("GET", me && me.credId ? { action: "qaChallenge", cred: me.credId } : { action: "qaChallenge" }); }
+  catch (e) { return phoneMsg("!", "No internet", ["Turn on WiFi or mobile data, then open the link again."], true); }
+  if (ch.status === "unregistered") return phoneMsg("!", "Phone not registered", [esc(ch.msg)], true);
+  if (ch.status !== "ok") return phoneMsg("!", "Try again", [esc(ch.msg || "Open the link again.")], true);
+  if (!ch.site) return phoneMsg("!", "Not available", ["Work from site isn't turned on for you. Ask the admin."], true);
+  const done = ch.timeIn && ch.timeOut, isOut = ch.timeIn && !ch.timeOut;
+  if (done) return phoneOk("✓", "All done today", [`<b>${esc(ch.staffName || "")}</b>`, `In ${esc(to12(ch.timeIn))} · Out ${esc(to12(ch.timeOut))}`, "Need a change? Ask HR."]);
+  const who = ch.staffName ? `Hi, ${esc(ch.staffName)} 👋` : "Hi 👋";
+  phoneShell(`<div class="hello">${who}</div>
+    <div class="status">📍 <b>Work from site</b><br>${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>.` : "You haven't timed in today."}</div>
+    <label class="field" style="margin:0 0 18px"><span>Where are you right now?</span><input id="where" maxlength="80" autocomplete="off" placeholder="e.g. Ayala Alabang, Mr. Cruz's place"></label>
+    <button class="btn block big" id="go">${isOut ? "Time Out from site" : "Time In from site"}</button>
+    <p class="muted center" style="margin-top:14px;font-size:14px">You'll be asked for Face ID / fingerprint.</p><div id="er"></div>
+    <p class="muted center" style="margin-top:22px;font-size:13px;opacity:.85">📍 Your location is recorded for this time in.</p>
+    <p class="muted center" style="margin-top:auto;padding-top:22px;font-size:12px">At the showroom? Scan the QR on the screen there instead.</p>`);
+  const last = lsGet("nuatt_site_last"); if (last && $("#where")) $("#where").value = last;
+  $("#go").onclick = () => doClockSite(me && me.credId ? me : null, ch);
+  geoP = getGeo();   // kinukuha sa likod; hindi ito pampigil
+}
+async function doClockSite(me, ch) {
+  const el = $("#where"), where = (el ? el.value : "").trim();
+  if (where.length < 3) { $("#er").innerHTML = `<div class="err">Type where you are first.</div>`; return; }
+  $("#go").disabled = true; $("#er").innerHTML = "";
+  try {
+    const pk = { challenge: unb64u(ch.challenge), rpId: location.hostname, userVerification: "required", timeout: 90000 };
+    if (me) pk.allowCredentials = [{ type: "public-key", id: unb64u(me.credId) }];
+    const a = await navigator.credentials.get({ publicKey: pk });
+    const g = geoP ? await geoP : null, ok = g && !g.err;
+    const j = await api("POST", { action: "qaClockSite", credId: a.id, where: where,
+      lat: ok ? g.lat : "", lng: ok ? g.lng : "", acc: ok ? g.acc : "",
+      clientDataJSON: b64u(a.response.clientDataJSON), authenticatorData: b64u(a.response.authenticatorData), signature: b64u(a.response.signature) });
+    if (j.status === "ok" || j.status === "done") lsSet(LS.cred, { credId: a.id, staffId: String(j.staffId || ""), name: j.staffName || "", at: Date.now() });
+    if (j.status === "unregistered") throw new Error(j.msg);
+    if (j.status === "ok") {
+      lsSet("nuatt_site_last", where);
+      const out = j.kind === "out";
+      return phoneOk("✓", (out ? "Time Out " : "Time In ") + to12(j.time) + " 📍",
+        [`<b>${esc(j.staffName)}</b>`, `📍 ${esc(j.where || where)}`,
+         out ? `Today: ${esc(to12(j.timeIn))} – ${esc(to12(j.timeOut))}` : "Work from site · stay safe!"]);
+    }
+    if (j.status === "done") return phoneOk("✓", "All done today", [`In ${esc(to12(j.timeIn))} · Out ${esc(to12(j.timeOut))}`]);
+    throw new Error(j.msg || "Failed");
+  } catch (er) {
+    $("#go").disabled = false;
+    $("#er").innerHTML = `<div class="err">${esc(er && er.name === "NotAllowedError" ? "Face ID / fingerprint not confirmed. Try again." : (er && er.message) || "Failed. Open the link again.")}</div>`;
+  }
+}
+
+// ── Personal na link ng staff (?me=1) ──────────────────────────────
+// Isang link lang ang ibibigay sa kanila; i-save nila sa Home Screen.
+// Kung ano lang ang nakabukas sa kanya ang lalabas. Walang makikita ang
+// taong nasa showroom lang — QR pa rin ang daan niya.
+async function startMe() {
+  const me = lsGet(LS.cred);
+  if (!hasPasskey()) return notSupported();
+  phoneShell(`<div class="spin"></div>`);
+  let ch;
+  try { ch = await api("GET", me && me.credId ? { action: "qaChallenge", cred: me.credId } : { action: "qaChallenge" }); }
+  catch (e) { return phoneMsg("!", "No internet", ["Turn on WiFi or mobile data, then open the link again."], true); }
+  if (ch.status === "unregistered") return phoneMsg("!", "Phone not registered", [esc(ch.msg)], true);
+  if (ch.status !== "ok") return phoneMsg("!", "Try again", [esc(ch.msg || "Open the link again.")], true);
+  const canHome = !!ch.wfh, canSite = !!ch.site;
+  if (!canHome && !canSite) return phoneMsg("!", "Scan the QR", ["Work from home and work from site aren't turned on for you.", "Scan the QR on the screen at the showroom to time in."], true);
+  const done = ch.timeIn && ch.timeOut, isOut = ch.timeIn && !ch.timeOut;
+  if (done) return phoneOk("✓", "All done today", [`<b>${esc(ch.staffName || "")}</b>`, `In ${esc(to12(ch.timeIn))} · Out ${esc(to12(ch.timeOut))}`]);
+  const who = ch.staffName ? `Hi, ${esc(ch.staffName)} 👋` : "Hi 👋";
+  phoneShell(`<div class="hello">${who}</div>
+    <div class="status">${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>. Where are you right now?` : "Where are you right now?"}</div>
+    ${canHome ? `<button class="btn block big" id="bh" style="margin-bottom:14px">🏠 ${isOut ? "Time Out" : "Time In"} from home</button>` : ""}
+    ${canSite ? `<button class="btn block big ghost" id="bs">📍 ${isOut ? "Time Out" : "Time In"} from site</button>` : ""}
+    <p class="muted center" style="margin-top:auto;padding-top:30px;font-size:13px">At the showroom? Scan the QR on the screen there.</p>`);
+  const bh = $("#bh"); if (bh) bh.onclick = startHome;
+  const bs = $("#bs"); if (bs) bs.onclick = startSite;
+}
+
 // ── Simula ──
 if (qp.get("enroll")) startEnroll(qp.get("enroll"));
 else if (qp.get("c") && qp.get("w")) startClock(qp.get("c"), qp.get("w"));
+else if (qp.get("me")) startMe();
+else if (qp.get("site")) startSite();
 else if (qp.get("home")) startHome();
 else startDisplay();
 </script>
