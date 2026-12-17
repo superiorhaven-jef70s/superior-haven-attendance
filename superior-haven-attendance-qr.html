@@ -2678,10 +2678,17 @@ async function startClock(c, w) {
   if (done) return phoneOk("✓", "All done today", [`<b>${esc(ch.staffName)}</b>`, `In ${esc(to12(ch.timeIn))} · Out ${esc(to12(ch.timeOut))}`, "Need a change? Ask the admin."]);
   phoneShell(`<div class="hello">Hi, ${esc(ch.staffName)} 👋</div>
     <div class="status">${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>.` : "You haven't timed in today."}</div>${geoLine(ch)}
-    <button class="btn block big" id="go">${isOut ? "Time Out" : "Time In"}</button>
+    <button class="btn block big" id="go">${isOut ? "Time Out" : "Time In"}${(ch.wfh || ch.site) ? " at the " + esc(ch.place || "office") : ""}</button>
     <p class="muted center" style="margin-top:14px;font-size:14px">You'll be asked for Face ID / fingerprint.</p><div id="er"></div>
+    ${(ch.wfh || ch.site) ? `<div style="display:grid;gap:12px;margin-top:22px">
+      ${ch.wfh ? `<button class="btn block ghost" id="gh">\ud83c\udfe0 ${isOut ? "Time Out" : "Time In"} from home</button>` : ""}
+      ${ch.site ? `<button class="btn block ghost" id="gs">\ud83d\udccd ${isOut ? "Time Out" : "Time In"} from site</button>` : ""}
+    </div>` : ""}
     <p class="muted center" style="margin-top:auto;padding-top:30px;font-size:12px">Not ${esc(ch.staffName)}? This phone is registered to them — ask the admin.</p>`);
   $("#go").onclick = () => doClock(me, ch, c, w);
+  // Nasa bahay o nasa site? Diretso na rito — hindi na kailangang tandaan ang ibang link.
+  const gh = $("#gh"); if (gh) gh.onclick = startHome;
+  const gs = $("#gs"); if (gs) gs.onclick = startSite;
   startGeo(ch);
 }
 async function doClock(me, ch, c, w) {
