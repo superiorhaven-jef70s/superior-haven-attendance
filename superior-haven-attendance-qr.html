@@ -2678,7 +2678,7 @@ async function startClock(c, w) {
   if (done) return phoneOk("✓", "All done today", [`<b>${esc(ch.staffName)}</b>`, `In ${esc(to12(ch.timeIn))} · Out ${esc(to12(ch.timeOut))}`, "Need a change? Ask the admin."]);
   phoneShell(`<div class="hello">Hi, ${esc(ch.staffName)} 👋</div>
     <div class="status">${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>.` : "You haven't timed in today."}</div>${geoLine(ch)}
-    <button class="btn block big" id="go">${isOut ? "Time Out" : "Time In"}${(ch.wfh || ch.site) ? " at the " + esc(ch.place || "office") : ""}</button>
+    <button class="btn block big" id="go">${isOut ? "Time Out" : "Time In"}${(ch.wfh || ch.site) ? " at the " + esc(ch.place || "showroom") : ""}</button>
     <p class="muted center" style="margin-top:14px;font-size:14px">You'll be asked for Face ID / fingerprint.</p><div id="er"></div>
     ${(ch.wfh || ch.site) ? `<div style="display:grid;gap:12px;margin-top:22px">
       ${ch.wfh ? `<button class="btn block ghost" id="gh">\ud83c\udfe0 ${isOut ? "Time Out" : "Time In"} from home</button>` : ""}
@@ -2824,30 +2824,108 @@ async function doClockSite(me, ch) {
 }
 
 // ── Personal na link ng staff (?me=1) ──────────────────────────────
-// Isang link lang ang ibibigay sa kanila; i-save nila sa Home Screen.
-// Kung ano lang ang nakabukas sa kanya ang lalabas. Walang makikita ang
-// taong nasa showroom lang — QR pa rin ang daan niya.
+// ISANG link para sa lahat: nasa opisina man, nasa bahay, o nasa site.
+// Sa opisina, may sariling QR scanner ito — hindi na kailangang buksan
+// ang Camera app. Home at Site: lalabas lang kung bukas sa tao.
 async function startMe() {
   const me = lsGet(LS.cred);
   if (!hasPasskey()) return notSupported();
   phoneShell(`<div class="spin"></div>`);
   let ch;
   try { ch = await api("GET", me && me.credId ? { action: "qaChallenge", cred: me.credId } : { action: "qaChallenge" }); }
-  catch (e) { return phoneMsg("!", "No internet", ["Turn on WiFi or mobile data, then open the link again."], true); }
+  catch (e) { return phoneMsg("!", "No internet", ["Turn on WiFi or mobile data, then open the app again."], true); }
   if (ch.status === "unregistered") return phoneMsg("!", "Phone not registered", [esc(ch.msg)], true);
-  if (ch.status !== "ok") return phoneMsg("!", "Try again", [esc(ch.msg || "Open the link again.")], true);
+  if (ch.status !== "ok") return phoneMsg("!", "Try again", [esc(ch.msg || "Open the app again.")], true);
+  const place = ch.place || "showroom";
   const canHome = !!ch.wfh, canSite = !!ch.site;
-  if (!canHome && !canSite) return phoneMsg("!", "Scan the QR", ["Work from home and work from site aren't turned on for you.", "Scan the QR on the screen at the showroom to time in."], true);
   const done = ch.timeIn && ch.timeOut, isOut = ch.timeIn && !ch.timeOut;
-  if (done) return phoneOk("✓", "All done today", [`<b>${esc(ch.staffName || "")}</b>`, `In ${esc(to12(ch.timeIn))} · Out ${esc(to12(ch.timeOut))}`]);
-  const who = ch.staffName ? `Hi, ${esc(ch.staffName)} 👋` : "Hi 👋";
+  if (done) return phoneOk("\u2713", "All done today", [`<b>${esc(ch.staffName || "")}</b>`, `In ${esc(to12(ch.timeIn))} \u00b7 Out ${esc(to12(ch.timeOut))}`]);
+  const who = ch.staffName ? `Hi, ${esc(ch.staffName)} \ud83d\udc4b` : "Hi \ud83d\udc4b";
+  const verb = isOut ? "Time Out" : "Time In";
   phoneShell(`<div class="hello">${who}</div>
-    <div class="status">${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>. Where are you right now?` : "Where are you right now?"}</div>
-    ${canHome ? `<button class="btn block big" id="bh" style="margin-bottom:14px">🏠 ${isOut ? "Time Out" : "Time In"} from home</button>` : ""}
-    ${canSite ? `<button class="btn block big ghost" id="bs">📍 ${isOut ? "Time Out" : "Time In"} from site</button>` : ""}
-    <p class="muted center" style="margin-top:auto;padding-top:30px;font-size:13px">At the showroom? Scan the QR on the screen there.</p>`);
+    <div class="status">${isOut ? `You timed in at <b>${esc(to12(ch.timeIn))}</b>.<br>` : ""}Where are you right now?</div>
+    <button class="btn block big" id="bo" style="margin-bottom:14px">\ud83d\udcf7 At the ${esc(place)} \u2014 scan QR</button>
+    ${canHome ? `<button class="btn block big ghost" id="bh" style="margin-bottom:14px">\ud83c\udfe0 ${verb} from home</button>` : ""}
+    ${canSite ? `<button class="btn block big ghost" id="bs">\ud83d\udccd ${verb} from site</button>` : ""}`);
+  $("#bo").onclick = () => scanOffice(place);
   const bh = $("#bh"); if (bh) bh.onclick = startHome;
   const bs = $("#bs"); if (bs) bs.onclick = startSite;
+}
+
+// ── QR scanner sa loob ng app ──────────────────────────────────────
+// Binubuksan ang camera dito mismo. Kapag nabasa ang QR sa screen ng
+// opisina, diretso sa karaniwang Time In / Out — PAREHONG pagsusuri:
+// QR na nagbabago bawat 30s, Face ID, at GPS. Walang binawasan.
+let camStream = null;
+function stopCam() { try { if (camStream) camStream.getTracks().forEach(t => t.stop()); } catch (e) {} camStream = null; }
+window.addEventListener("pagehide", stopCam);
+function loadJsQR() {
+  return new Promise((res, rej) => {
+    if (window.jsQR) return res(window.jsQR);
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
+    s.onload = () => window.jsQR ? res(window.jsQR) : rej(new Error("jsQR"));
+    s.onerror = () => rej(new Error("jsQR"));
+    document.head.appendChild(s);
+  });
+}
+async function scanOffice(place) {
+  phoneShell(`<div class="hello" style="font-size:32px">Scan the QR</div>
+    <div class="status">Point your camera at the QR on the ${esc(place)} screen.</div>
+    <div style="position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:1/1;max-width:100%">
+      <video id="cam" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover;display:block"></video>
+      <div style="position:absolute;inset:14%;border:3px solid rgba(255,255,255,.85);border-radius:16px;pointer-events:none"></div>
+    </div>
+    <div id="er"></div>
+    <button class="btn block ghost" id="cx" style="margin-top:16px">Cancel</button>`);
+  let stop = false;
+  const quit = () => { stop = true; stopCam(); };
+  $("#cx").onclick = () => { quit(); startMe(); };
+  const fail = msg => { quit(); const e = $("#er"); if (e) e.innerHTML = `<div class="err">${msg}</div>`; };
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+  } catch (e) {
+    return fail("Camera is blocked. Allow the camera for this page, or use your phone's Camera app to scan the QR.");
+  }
+  const v = $("#cam"); if (!v) return quit();
+  v.srcObject = camStream;
+  try { await v.play(); } catch (e) {}
+  // BarcodeDetector kung meron (Chrome sa Android, mabilis); kung wala, jsQR (iPhone).
+  let detect = null;
+  try {
+    if ("BarcodeDetector" in window) {
+      const fm = await BarcodeDetector.getSupportedFormats();
+      if (fm.indexOf("qr_code") >= 0) {
+        const bd = new BarcodeDetector({ formats: ["qr_code"] });
+        detect = async () => { const r = await bd.detect(v); return r && r[0] ? r[0].rawValue : ""; };
+      }
+    }
+  } catch (e) {}
+  if (!detect) {
+    let J; try { J = await loadJsQR(); } catch (e) { return fail("Can't start the scanner. Use your phone's Camera app to scan the QR instead."); }
+    const cv = document.createElement("canvas"), g = cv.getContext("2d", { willReadFrequently: true });
+    detect = async () => {
+      const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return "";
+      const s = Math.min(1, 640 / Math.max(w, h)); cv.width = Math.round(w * s); cv.height = Math.round(h * s);
+      g.drawImage(v, 0, 0, cv.width, cv.height);
+      const r = J(g.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: "dontInvert" });
+      return r ? r.data : "";
+    };
+  }
+  const base = baseUrl();
+  const loop = async () => {
+    if (stop) return;
+    let txt = ""; try { txt = await detect(); } catch (e) {}
+    if (txt) {
+      // Tanggapin LANG ang QR ng app na ito mismo — hindi kung anong link.
+      let ok = false;
+      try { const u = new URL(txt); ok = (u.origin + u.pathname) === base && !!u.searchParams.get("c") && !!u.searchParams.get("w"); } catch (e) {}
+      if (ok) { quit(); location.href = txt; return; }
+      const e = $("#er"); if (e) e.innerHTML = `<div class="err">That isn't the attendance QR. Point at the QR on the ${esc(place)} screen.</div>`;
+    }
+    setTimeout(loop, 250);
+  };
+  loop();
 }
 
 // ── Simula ──
